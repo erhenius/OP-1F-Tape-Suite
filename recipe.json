@@ -1,0 +1,60 @@
+{
+  "name": "tape suite",
+  "version": 9,
+  "interface": 1,
+  "build": "tape_suite",
+  "sources": [
+    "src/device.cpp",
+    "src/playback.cpp",
+    "src/reader.cpp",
+    "src/catalog.cpp",
+    "src/art.cpp",
+    "card.s",
+    "art.s"
+  ],
+  "works_with": [
+    {
+      "name": "8 tracks",
+      "interface": 2,
+      "needed": true
+    }
+  ],
+  "serves": [],
+  "exports": [],
+  "pictures": [],
+  "card": {
+    "level": 7,
+    "frame": "suite_frame",
+    "pick": null,
+    "pictures": false,
+    "input": "suite_input",
+    "folders": [],
+    "asks": [
+      {
+        "kind": "keeps",
+        "name": "suite",
+        "changed": "suite_changed",
+        "keys": [
+          {
+            "name": "tape_suite_song",
+            "files": [
+              "tape"
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "stage",
+        "name": "suite_mix",
+        "point": "master_in",
+        "cycles": 4000,
+        "listens": false,
+        "process": "suite_process"
+      }
+    ]
+  },
+  "named": true,
+  "sum": true,
+  "marks": [],
+  "path": null
+}
