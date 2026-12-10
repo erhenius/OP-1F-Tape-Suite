@@ -3,6 +3,7 @@
 using namespace tape;
 extern "C" const Op1fCard card asm("op1f_card_tape_suite");
 void refreshCatalog(Catalog&);
+int selectedTapeTrack();
 void paintCharacter(void*,unsigned,unsigned,unsigned,unsigned,bool,int);
 // The freestanding pack imports no integer division runtime.
 static unsigned quotient(unsigned n,unsigned d){
@@ -17,8 +18,10 @@ static Catalog catalog;
 static Song song;
 static char saved[Song::Encoded];
 static bool loadPending=true,dirty,readOnly,saveError;
-static int row,col,scene,track;
-static int zoomLevel=2; // 1, 2, 4, 8 or 16 bars; four at startup.
+static int row,col,scene,track,sectionSlot;
+static bool sectionLoop,launchSkipped;
+static unsigned skipTime;
+static int zoomLevel=4; // Open at 16 bars and retain the selected scale across views.
 static unsigned char queue[Tracks];
 enum { Monkey,Hacker,Donkey };
 static volatile unsigned mode;
@@ -47,7 +50,10 @@ int suite_input(const Op1fInput* e){
     if(e->bytes<40)return 0;
     // Transport keys may arrive on the audio thread. Publish a single word.
     if(e->what==OP1F_DOWN || e->what==OP1F_DOWN_SHIFT){
-        if(e->key==35 && requestedOwner()!=Stopped){requestStop();return 1;}
+        if(e->key==35 && requestedOwner()!=Stopped){
+            if(requestedOwner()==Studio)studioStopPress();else requestStop();
+            return 1;
+        }
         if(e->key==33 && requestedOwner()!=Stopped){requestStop();return 0;}
         if(e->key==34 && requestedOwner()!=Stopped)return 1;
         if(e->key==34 && e->mine && e->mode==2 && mode!=Monkey){
@@ -57,20 +63,27 @@ int suite_input(const Op1fInput* e){
     }
     if(e->thread!=OP1F_KEY_THREAD || e->mode!=2)return 0;
     if(e->what==OP1F_UP)return 1;
-    // Shift + blue click opens the suite or advances to the next view.
-    if(e->shift && e->key==61)return 1;
-    if(e->what==OP1F_DOWN_SHIFT && e->key==54){
-        if(!e->mine)return op1f_page_show(&card,0,0);
-        post(4,1); return 1;
+    if(e->shift && e->key>=61 && e->key<=64)return 1;
+    if(e->what==OP1F_DOWN_SHIFT && e->key>=54 && e->key<=57){
+        if(e->key==57){
+            if(!e->mine)return 0;
+            op1f_page_close(&card);return 1;
+        }
+        if(!e->mine && !op1f_page_show(&card,0,OP1F_PAGE_STAYS))return 0;
+        post(4,e->key-54);return 1;
     }
     if(!e->mine)return 0;
-    if(e->shift && e->key==64)return 1;
-    if(e->what==OP1F_DOWN_SHIFT && e->key==57){op1f_page_close(&card);return 1;}
     if(e->what!=OP1F_TURN && e->key>=10 && e->key<=12 && requestedOwner()!=Stopped)requestStop();
     if(mode==Monkey && requestedOwner()!=Stopped && e->what==OP1F_TURN && e->key==0)return 1;
     if(mode==Monkey){
+        if(e->what==OP1F_DOWN && (e->key==54 || e->key==55)){
+            post(e->key==54?15:16,1);return 1;
+        }
+        if(e->what==OP1F_TURN && e->key==3){
+            post(18,e->turn/1024);return 1;
+        }
         if(e->key==56 && (e->what==OP1F_DOWN || e->what==OP1F_DOWN_SHIFT)){
-            post(14,(e->shift || e->what==OP1F_DOWN_SHIFT)?1:-1);return 1;
+            post(14,1);return 1;
         }
         return 0;
     }
@@ -125,12 +138,23 @@ static void changeCell(unsigned column,int delta){
 static unsigned browseToken=~0u;
 static int focusRow(const PlayDisplay& d){return col<Tracks?d.rows[col]:d.row;}
 static void apply(unsigned key,int delta,unsigned ms,unsigned pressBlock,unsigned token){
-    if(key==14 && mode==Monkey){zoomLevel=clamp(zoomLevel+delta,0,4);return;}
-    if(key==4){mode=mode==Donkey?Monkey:mode+1;transitionStart=ms;gestureActive=false;return;}
-    if((mode==Hacker || mode==Donkey) && delta){
-        gestureActive=true;lastGesture=ms;
-        gestureKind=key>=5 && key<=8?3:1+((gestureKind==1)?1:0);
+    if(mode==Monkey && (key==15 || key==16 || key==18)){
+        int lane=selectedTapeTrack();
+        if(key==16)sectionLoop=!sectionLoop;
+        if(lane<0 || lane>=Tracks)return;
+        sectionSlot=clamp(sectionSlot+(key==18?delta:0),0,catalog.count[lane]?catalog.count[lane]-1:0);
+        if(key==15){
+            launchSkipped=!launchSection(catalog,lane,sectionSlot,sectionLoop);skipTime=ms;
+        }
+        return;
     }
+    if(key==14 && mode==Monkey){zoomLevel=zoomLevel?zoomLevel-1:4;return;}
+    if(key==4){mode=delta;transitionStart=ms;gestureActive=false;return;}
+    const int oldRow=row, oldCol=col, oldTrack=track, oldScene=scene;
+    const unsigned oldCell=song.cells[row][col], oldMemory=song.cells[row][Tracks];
+    const unsigned oldTarget=song.loopTarget[row], oldRepeats=song.repeats[row];
+    const unsigned oldTiming=song.timing, oldBars=song.bars;
+    bool launched=false;
     if(mode==Hacker){
         if(key==5){browseToken=~0u;return;}
         const PlayDisplay* playing=heardDisplay();
@@ -166,9 +190,18 @@ static void apply(unsigned key,int delta,unsigned ms,unsigned pressBlock,unsigne
                 if(!wholeScene && !assigned)continue;
                 unsigned prior=running?currentLiveSlot(t):queue[t];
                 unsigned next=!assigned || (!wholeScene && prior==(unsigned)scene)?Empty:scene;
-                if(running)liveLaunch(catalog,t,next,timing,pressBlock);else queue[t]=next;
+                if(running)launched|=liveLaunch(catalog,t,next,timing,pressBlock);
+                else if(queue[t]!=next){queue[t]=next;launched=true;}
             }
         }
+    }
+    bool moved=oldRow!=row || oldCol!=col || oldTrack!=track || oldScene!=scene ||
+        oldCell!=song.cells[row][col] || oldMemory!=song.cells[row][Tracks] ||
+        oldTarget!=song.loopTarget[row] || oldRepeats!=song.repeats[row] ||
+        oldTiming!=song.timing || oldBars!=song.bars;
+    if((moved || launched) && (!gestureActive || ms-lastGesture>=220)){
+        lastGesture=ms;gestureActive=true;
+        gestureKind=launched?3:gestureKind==1?2:1;
     }
 }
 static void label(void* c,int x,int y,int t,int slot,unsigned color){
@@ -255,7 +288,10 @@ static void grid(void* c,unsigned mute){
         op1f_paint_text(c,256,8,endLabel,red,1);
         const char* policies[]={"SHORTEST","LONGEST","FIXED","M8"};
         op1f_paint_text(c,145,8,policies[song.timing],dim,1);
-        char setting[]={'L',digit(song.loopTarget[editRow]>>4),digit(song.loopTarget[editRow]),'x',digit(song.repeats[editRow]),0};
+        char setting[]={'L',digit(song.loopTarget[editRow]>>4),digit(song.loopTarget[editRow]),'x','0',0,0};
+        unsigned repeats=song.repeats[editRow];
+        setting[4]=repeats<10?'0'+repeats:'1';
+        if(repeats>=10)setting[5]='0'+repeats-10;
         op1f_paint_text(c,260,209,setting,gold,1);
         if(song.timing==2){
             unsigned b=song.bars;char len[]={(char)('0'+b/10),(char)('0'+b%10),'B',0};
@@ -267,7 +303,6 @@ static void grid(void* c,unsigned mute){
     op1f_paint_text(c,7,209,status,saveError||readOnly?red:dim,1);
 }
 int tapePosition64();
-int selectedTapeTrack();
 bool trackUnmuted(int);
 static unsigned muteMask(){
     unsigned mute=0;
@@ -290,6 +325,8 @@ static void overview(void* c,unsigned mute,unsigned pos,int selected,bool shift)
         }
         op1f_paint_text(c,trail.active?18:6,30,target,trail.active?liveRed:fg,1);
     }
+    op1f_paint_text(c,315,30,sectionLoop?"LOOP":"1x",gold,1);
+    const PlayDisplay* heard=heardDisplay();
     ruler(c,view);
     loopRange(c,view,readTapeLoop(),shift);
     for(unsigned t=0;t<Tracks;++t){
@@ -301,6 +338,14 @@ static void overview(void* c,unsigned mute,unsigned pos,int selected,bool shift)
         for(unsigned j=0;j<lane.count;++j)if(lane.labels[j]>=0){
             char id[]={(char)('1'+t),digit(j),0};
             op1f_paint_text(c,Left+lane.labels[j]+3,y+4,id,muted?dim:bg,1);
+        }
+        for(unsigned j=0;j<catalog.count[t];++j){
+            const Clip& clip=catalog.clips[t][j];
+            if(clip.stop<=view.start || clip.start>=view.end)continue;
+            int x=Left+view.x(clip.start),w=view.x(clip.stop)-view.x(clip.start);
+            if(w<1)w=1;
+            if(heard && (heard->sectionMask[t]&(1u<<j)))op1f_paint_box(c,x,y+Height-3,w,3,gold);
+            if((int)t==selected && (int)j==sectionSlot)outline(c,x,y,w,Height-1,cyan);
         }
         char number[]={(char)('1'+t),0};op1f_paint_text(c,6,y+4,number,muted?dim:fg,1);
         if((int)t==selected)outline(c,2,y,14,14,trail.active?liveRed:cyan);
@@ -323,6 +368,9 @@ void suite_frame(const Op1fFrame* f){
     if(f->disk){if(requestedOwner()!=Stopped)requestStop();visible=false;monkey::trail.active=false;tail=head;return;}
     int raw=tapePosition64();
     unsigned pos=raw<0?0:((unsigned)raw>>6);
+    if(!stockRunning() && requestedOwner()==Stopped && sectionPark())pos=sectionPark();
+    const PlayDisplay* heard=heardDisplay();
+    if(mode==Monkey && heard && heard->sectionPosition)pos=heard->sectionPosition;
     int selected=selectedTapeTrack();
     bool wasRecording=monkey::trail.active;
     monkey::trail.observe(tapeWritableByRecorder(),selected,pos,f->ms);
@@ -335,7 +383,7 @@ void suite_frame(const Op1fFrame* f){
         }
         return;
     }
-    if(!visible){mode=Monkey;transitionStart=f->ms;visible=true;}
+    if(!visible){transitionStart=f->ms;visible=true;}
     if(scanPending || f->ms-lastScan>=100 || f->ms==transitionStart){
         refreshCatalog(catalog);lastScan=f->ms;scanPending=false;
     }
@@ -354,6 +402,8 @@ void suite_frame(const Op1fFrame* f){
         op1f_paint_text(c,6,7,names[mode],fg,2);
         if(mode==Monkey)overview(c,mute,pos,selected,f->shift!=0);else grid(c,mute);
         const char* owner=requestedOwner()==Arranger?"MAN PLAY":requestedOwner()==Launcher?"DJ PLAY":stockRunning()?"TAPE PLAY":"";
+        if(mode==Monkey)op1f_paint_text(c,240,30,(requestedOwner()==Studio || requestedOwner()==Stopped)?"CONTROL":"VIEW",cyan,1);
+        if(mode==Monkey && launchSkipped && f->ms-skipTime<900)op1f_paint_text(c,365,30,"SKIPPED",gold,1);
         if(mode!=Monkey || !monkey::trail.active)op1f_paint_text(c,410,8,owner,gold,1);
         if(mode!=Monkey && !audioAvailable())op1f_paint_text(c,374,209,"AUDIO OFF",red,1);
         if(audioFaults() || outputUnderruns()){
@@ -374,6 +424,6 @@ void suite_frame(const Op1fFrame* f){
         previousTapePosition=pos;
     }
     unsigned age=f->ms-lastGesture;
-    unsigned gesture=gestureActive && age<210?(age<105?gestureKind:(gestureKind==1?2:1)):0;
+    unsigned gesture=gestureActive && age<220?gestureKind:0;
     paintCharacter(c,mode,phase,f->ms,gesture,playing,gaze);
 }

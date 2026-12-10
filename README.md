@@ -1,5 +1,7 @@
 # OP-1 Field Tape Suite · development build 9
 
+**Source branch:** Monkey section launches and direct Shift+encoder shortcuts are documented in [the operator controls](manual.md). The bundled dev09 pack and hardware report below predate these source changes.
+
 Tape Suite gives the OP-1 Field three views of one eight-track reel. Record and label clips in Studio Monkey, arrange them tracker style into a song in Hacker Man, or launch them live in DJ Donkey.
 
 [Operator controls](manual.md) · [Installable pack](out/tape%20suite.pack)

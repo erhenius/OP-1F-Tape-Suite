@@ -97,7 +97,7 @@ static void checkLoopRuler(){
         assert(!transport(key)); // Physical number keys go directly to stock.
         assert(!input(OP1F_DOWN_SHIFT,key));
     }
-    assert(!input(OP1F_TURN,3,1) && !input(OP1F_TURN,3,-1,true));
+    assert(input(OP1F_TURN,3,1) && input(OP1F_TURN,3,-1));
     nativeLoop.in=bar/4;nativeLoop.out=bar*2;nativeLoop.set=true;
     tick(908);
     assert(loopPixels[in-2]==loopInInk && loopPixels[in]==backdrop);
@@ -124,28 +124,28 @@ static void checkMonkeyZoom(){
     assert(!input(OP1F_TURN,2,1) && !input(OP1F_TURN,2,1,true));
     unsigned reads=tapeReads;
     nativeLoop.in=5*bar+bar/4;nativeLoop.out=5*bar+3*bar/4;nativeLoop.set=true;
-    for(int i=0;i<3;++i)assert(input(OP1F_DOWN,56));
+    for(int i=0;i<2;++i)assert(input(OP1F_DOWN,56));
     tick(908);
     assert(!strcmp(zoomText,"1 BAR") && ticks==5 && !strcmp(firstBar,"06"));
     assert(loopPixels[Left+112-2]==loopInInk && loopPixels[Left+336]==loopOutInk);
     assert(lanes[0].start==5*bar && lanes[0].bars==1);
     // Quarter ticks, cache and page bounds must follow every scale.
-    for(unsigned level=1;level<=4;++level){
-        assert(input(OP1F_DOWN_SHIFT,56));tick(908);
+    for(int level=4;level>=1;--level){
+        assert(input(OP1F_DOWN,56));tick(908);
         unsigned bars=1u<<level;assert(ticks==bars*4+1 && lanes[0].bars==bars);
         View v(position>>6,bar,level);
         assert(v.start==(5/bars)*bars*bar && v.end==v.start+bars*bar);
         assert(v.x(v.start+bar)==(int)(Width/bars));
         assert(loopPixels[Left+v.x(nativeLoop.out)]==loopOutInk);
     }
-    assert(input(OP1F_DOWN_SHIFT,56));tick(908);assert(!strcmp(zoomText,"16 BARS"));
+    assert(input(OP1F_DOWN,56));tick(908);assert(!strcmp(zoomText,"1 BAR"));
     View last(LastFrame,bar,0);
     assert(last.pixelsFor(LastFrame)==(unsigned)(((unsigned long long)LastFrame*Width)/bar));
-    for(unsigned i=0;i<2;++i)assert(input(OP1F_DOWN,56));
+    for(unsigned i=0;i<3;++i)assert(input(OP1F_DOWN,56));
     selected=2;recording=true;position=bar*64;tick(908);position+=4410*64;tick(930);
     assert(trailWidth==6);
     assert(input(OP1F_DOWN,56));tick(930);assert(trailWidth==12 && monkey::trail.anchor==bar);
-    assert(input(OP1F_DOWN_SHIFT,56));recording=false;position=64000;tick(930);
+    for(int i=0;i<4;++i)assert(input(OP1F_DOWN,56));recording=false;position=64000;tick(930);
     assert(!strcmp(zoomText,"4 BARS") && reads==tapeReads);
     nativeLoop.in=nativeLoop.out=0;nativeLoop.set=false;
 }
@@ -157,7 +157,7 @@ int main(){
     suite_changed(OP1F_KEEP_TAPE,0,OP1F_KEPT_START);
     assert(input(OP1F_DOWN_SHIFT,54));tick(50);
     assert(catalog.count[7]==15 && catalog.clips[0][11].start==22000);
-    tick(650);tick(750);tick(850);tick(900);assert(blocks==5);
+    assert(zoomLevel==4);assert(input(OP1F_DOWN,56));assert(input(OP1F_DOWN,56));tick(650);tick(750);tick(850);tick(900);assert(blocks==5);
     for(selected=0;selected<Tracks;++selected){tick(901+selected);assert(recordLabel[5]=='1'+selected);}
     assert(laneBlits==8 && ticks==17 && !strcmp(firstBar,"01"));
     assert(monkey::lanes[1].muted && laneHash[1]!=laneHash[0]);
@@ -186,7 +186,7 @@ int main(){
     playing=0;sound();
     selected=-1;recordLabel[0]=0;tick(1934);assert(!recordLabel[0]);
     assert(input(OP1F_DOWN,4)==0); // Regular tape hold still belongs to the unit.
-    assert(input(OP1F_DOWN_SHIFT,54));tick(2024);assert(mode==Hacker);
+    assert(input(OP1F_DOWN_SHIFT,55));tick(2024);assert(mode==Hacker);
     tick(2624);tick(2724);tick(2824);tick(2874);
     failNext=1;assert(input(OP1F_TURN,2,12));tick(3024);assert(dirty && !document[0]);
     tick(3025);assert(!dirty && !!document[0]);
@@ -204,7 +204,7 @@ int main(){
     assert(input(OP1F_TURN,2,-2));tick(3724);assert(song.lastRow==0 && !strcmp(cursorLabel,"CURSOR PAST END"));
     assert(transport(34));tick(3725);assert(requestedOwner()==Stopped);
     assert(input(OP1F_TURN,1,-9));tick(3726);
-    assert(input(OP1F_DOWN_SHIFT,54));tick(4498);assert(mode==Donkey);
+    assert(input(OP1F_DOWN_SHIFT,56));tick(4498);assert(mode==Donkey);
     tick(5098);tick(5198);tick(5298);tick(5348);
     assert(input(OP1F_DOWN,54));tick(5448);assert(queue[0]==0 && !cellWidth[0][0]);
     // Transport arrives on the base's non-key thread. Switch pages mid-song.
@@ -219,7 +219,7 @@ int main(){
     sound();assert(stereoL[3]==2167 && requestedOwner()==Launcher);
     assert(transport(35));sound();assert(!stereoL[3] && requestedOwner()==Stopped);
     assert(!transport(34)); // Monkey delegates Play to native tape.
-    assert(input(OP1F_DOWN_SHIFT,54));tick(5707);assert(mode==Hacker);
+    assert(input(OP1F_DOWN_SHIFT,55));tick(5707);assert(mode==Hacker);
     song.cells[0][0]=0;
     assert(transport(34));tick(5708);sound();assert(stereoL[3]==103 && requestedOwner()==Arranger);
     assert(transport(35));sound();
@@ -246,6 +246,22 @@ int main(){
     assert(song.cells[0][0]==11 && !readOnly);
     strcpy(document,"\"unknown version\"");suite_changed(OP1F_KEEP_TAPE,0,OP1F_KEPT_LOADED);tick(8004);
     assert(readOnly && strcmp(document,"\"unknown version\"")==0);
+    assert(input(OP1F_DOWN_SHIFT,54));tick(8100);
+    selected=0;
+    assert(input(OP1F_DOWN,55)); // Loop.
+    assert(input(OP1F_DOWN,54));tick(8101);sound();
+    assert(requestedOwner()==Studio && heardDisplay()->sectionMask[0]==1);
+    assert(input(OP1F_TURN,3,1));assert(input(OP1F_DOWN,54));tick(8102);sound();
+    assert(heardDisplay()->sectionMask[0]==3);
+    assert(input(OP1F_DOWN_SHIFT,56));tick(8103);
+    assert(mode==Donkey && requestedOwner()==Studio);
+    assert(transport(35) && requestedOwner()==Studio);
+    assert(transport(35) && requestedOwner()==Stopped);
+    assert(input(OP1F_DOWN_SHIFT,54));tick(8104);
+    assert(input(OP1F_TURN,3,-1));assert(input(OP1F_DOWN,55)); // One-shot.
+    assert(input(OP1F_DOWN,54));tick(8105);
+    for(unsigned n=0;n<4;++n){sound();tick(8106+n);}
+    assert(requestedOwner()==Stopped && sectionPark()==77);
     assert(input(OP1F_DOWN_SHIFT,57) && !opened);
     puts("Device callbacks passed with a simulated tape store: three pages, settled character animation, cached neon patterns without audio reads, tempo ruler, native loop gestures and marker states, recording trail and muted recording target, cursor start, automatic END, all three cue controls, independent cursors across pages, audible/silent cells and per-tape save/reload.");
 }

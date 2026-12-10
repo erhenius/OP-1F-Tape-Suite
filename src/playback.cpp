@@ -4,6 +4,13 @@ extern "C" const Op1fCard card asm("op1f_card_tape_suite");
 namespace tape {
 static inline void barrier(){asm volatile("":::"memory");}
 static volatile unsigned command,armed,consumed,published,nativeRun,available,period,underruns;
+static volatile unsigned blockClock;
+static unsigned stopClock,stopToken;
+void studioStopPress(){
+    unsigned now=blockClock;
+    if(stopToken==command && now-stopClock<=345){requestStop();stopToken=0;}
+    else{stopClock=now;stopToken=command;}
+}
 static volatile unsigned endSeq=~0u;
 static unsigned producerCommand,seq,readErrors,pass;
 struct Cue { LaunchTime timing; unsigned slot; };
@@ -18,6 +25,8 @@ struct Transport {
     bool ended;
     Cue cues[Tracks];
     unsigned sharedTiming,independentMask;
+    Sections sections;
+    unsigned parked,focusedTrack,focusedSlot;
     TrackClock clocks[Tracks];
 };
 static Transport transport,checkpoints[QueueBlocks];
@@ -53,9 +62,13 @@ static unsigned recent[Tracks];
 static long long left[BlockFrames],right[BlockFrames];
 static int limit(long long x){return x>2147483647LL?2147483647:x<(-2147483647LL-1)?(-2147483647-1):(int)x;}
 static inline int addToMaster(int input,int sample){
+#if defined(OP1F_HOST) && !defined(__bfin__)
+    return limit((long long)input+sample);
+#else
     int result;
     asm("%0 = %1 + %2 (S);" : "=d"(result) : "d"(input),"d"(sample) : "ASTAT");
     return result;
+#endif
 }
 Owner requestedOwner(){return (Owner)(command&3);}
 bool stockRunning(){return nativeRun!=0;}
@@ -72,7 +85,7 @@ unsigned audioRow(){const Packet* p=lastPacket();return p?p->display.row:~0u;}
 unsigned audioFaults(){return readErrors;}
 unsigned outputUnderruns(){return underruns;}
 void requestPlay(Owner who){
-    if((who==Arranger || who==Launcher) && requestedOwner()==Stopped && !nativeRun && available)
+    if((who==Arranger || who==Launcher || who==Studio) && requestedOwner()==Stopped && !nativeRun && available)
         command=((command+4)&~3u)|who;
 }
 void requestStop(){command=(command+4)&~3u;}
@@ -97,16 +110,57 @@ unsigned scheduledLiveSlot(unsigned t){
     if(s.cues[t].timing!=Immediate)return s.cues[t].slot;
     return s.heads.lanes[t].source==LiveClip?s.heads.lanes[t].slot:Empty;
 }
+static Sections pendingSections;
+static unsigned pendingToken,pendingTrack,pendingSlot;
+static bool sectionsChanged;
+static volatile unsigned lastPark;
+unsigned sectionPark(){return lastPark;}
+static const Sections& activeSections(){
+    static const Sections empty={};
+    if(sectionsChanged && pendingToken==command)return pendingSections;
+    return producerCommand==command?upcoming().sections:empty;
+}
+static unsigned reservedTracks(const Transport& state){
+    unsigned mask=0;
+    for(unsigned t=0;t<Tracks;++t)
+        if(state.heads.lanes[t].source!=Silent || state.cues[t].timing!=Immediate ||
+           (edits[t].set && edits[t].token==command && edits[t].cue.slot!=Empty))mask|=1u<<t;
+    return mask;
+}
+static unsigned bitCount(unsigned mask){
+    unsigned n=0;while(mask){mask&=mask-1;++n;}return n;
+}
+bool launchSection(const Catalog& c,unsigned t,unsigned slot,bool loop){
+    const Clip* clip=c.get(t,slot);
+    if(!clip || nativeRun || !available || tapeWritableByRecorder())return false;
+    if(requestedOwner()==Stopped)requestPlay(Studio);
+    if(requestedOwner()==Stopped)return false;
+    if(producerCommand!=command && requestedOwner()!=Studio)return false;
+    unsigned reserved=producerCommand==command?reservedTracks(upcoming()):0;
+    Sections next=activeSections();
+    if(!next.launch(t,slot,*clip,loop,bitCount(reserved)))return false;
+    pendingTrack=t;pendingSlot=slot;
+    pendingSections=next;pendingToken=command;sectionsChanged=true;return true;
+}
 bool liveLaunch(const Catalog& c,unsigned t,unsigned slot,LaunchTime timing,unsigned pressed){
     if(requestedOwner()==Stopped || t>=Tracks)return false;
     if(slot!=Empty && !c.get(t,slot))return false;
     if(producerCommand==command && upcoming().heads.lanes[t].source==SongClip)return false;
+    if(slot!=Empty && activeSections().count() && producerCommand==command &&
+       bitCount(reservedTracks(upcoming())|(1u<<t))+activeSections().count()>Tracks)return false;
     edits[t].set=true;edits[t].token=command;edits[t].cue.slot=slot;edits[t].cue.timing=timing;
     edits[t].pressed=pressed==~0u?consumed:pressed;
     return true;
 }
 static void fire(const Catalog& c,unsigned track,unsigned slot){
-    if(slot!=Empty)heads.launch(c,track,slot);
+    if(slot!=Empty){
+        if(heads.lanes[track].source==Silent){
+            unsigned active=transport.sections.count();
+            for(unsigned t=0;t<Tracks;++t)if(heads.lanes[t].source!=Silent)++active;
+            if(active>=Tracks)return;
+        }
+        heads.launch(c,track,slot);
+    }
     else if(heads.lanes[track].source==LiveClip)heads.lanes[track].silence();
 }
 struct Sink {
@@ -252,6 +306,8 @@ static void prepare(const Catalog& c,const Song& song,unsigned mute,bool discard
     display.row=display.slots=~0u;
     for(unsigned t=0;t<Tracks;++t)display.rows[t]=255;
     while(written<BlockFrames && !ended){
+        unsigned priorMask=0;
+        for(unsigned t=0;t<Tracks;++t)if(heads.lanes[t].source!=Silent)priorMask|=1u<<t;
         if(heads.owner==Arranger && !heads.rowRemaining){
             if(transport.independentMask){
                 enterIndependent(c,song);
@@ -278,6 +334,15 @@ static void prepare(const Catalog& c,const Song& song,unsigned mute,bool discard
                 if(wait<span)span=wait;
             }
         }
+        // An arrangement can be edited while sections sound. Admit at most
+        // the remaining lanes even if that edit fills a previously empty row.
+        unsigned occupied=transport.sections.count();
+        for(unsigned t=0;t<Tracks;++t)
+            if((priorMask&(1u<<t)) && heads.lanes[t].source!=Silent)++occupied;
+        for(unsigned t=0;t<Tracks;++t){
+            if((priorMask&(1u<<t)) || heads.lanes[t].source==Silent)continue;
+            if(occupied<Tracks)++occupied;else heads.lanes[t].silence();
+        }
         Sink sink={written,mute,discard,0};
         unsigned due=0;
         if(heads.owner==Arranger && heads.rowRemaining<span)span=heads.rowRemaining;
@@ -285,7 +350,11 @@ static void prepare(const Catalog& c,const Song& song,unsigned mute,bool discard
             const Cue& cue=transport.cues[t];
             if(cue.timing!=Immediate && span==waitFrames(transport,t,cue.timing))due|=1u<<t;
         }
-        written+=heads.render(span,sink);
+        written+=heads.owner==Studio?span:heads.render(span,sink);
+        unsigned primarySounding=sink.sounding;
+        transport.sections.render(span,sink,transport.parked);
+        sink.sounding=primarySounding;
+        if(heads.owner==Studio && !transport.sections.count())ended=true;
         if(!discard && (written==BlockFrames || !heads.rowRemaining)){
             display.row=heads.owner==Arranger?currentRow:~0u;
             display.slots=~0u;
@@ -308,6 +377,20 @@ static void prepare(const Catalog& c,const Song& song,unsigned mute,bool discard
         }
         if(heads.owner==Arranger && !heads.rowRemaining)
             ended=transport.independentMask?!hasNextIndependentRow(song):nextRow>song.lastRow;
+        if(ended && transport.sections.count()){
+            // Finish the arrangement while independent Monkey sections keep sounding.
+            heads.stop();heads.start(Studio);transport.independentMask=0;ended=false;
+            for(unsigned t=0;t<Tracks;++t)transport.cues[t].timing=Immediate;
+        }
+    }
+    display.parked=transport.parked;display.sectionPosition=0;
+    for(unsigned t=0;t<Tracks;++t)display.sectionMask[t]=0;
+    for(unsigned i=0;i<Tracks;++i){
+        const Section& v=transport.sections.voices[i];
+        if(v.stop){
+            display.sectionMask[v.track]|=1u<<v.slot;
+            if(v.track==transport.focusedTrack && v.slot==transport.focusedSlot)display.sectionPosition=v.position;
+        }
     }
     if(written<BlockFrames)display.slots=~0u;
     if(!discard)for(unsigned i=0;i<BlockFrames;++i){out.frames[i].left=limit(left[i]);out.frames[i].right=limit(right[i]);}
@@ -319,6 +402,7 @@ void serviceAudio(const Catalog& c,const Song& song,const unsigned char* queued,
     if(owner==Stopped)return;
     if(!available || nativeRun || tapeWritableByRecorder()){requestStop();return;}
     if(producerCommand!=token){
+        lastPark=0;
         if(owner==Arranger && firstRow>song.lastRow){requestStop();return;}
         armed=0;consumed=published=seq=0;endSeq=~0u;ended=false;
         transport.barOffset=transport.barFrames=0;updateBar();
@@ -328,6 +412,8 @@ void serviceAudio(const Catalog& c,const Song& song,const unsigned char* queued,
         readErrors=underruns=0;
         for(unsigned r=0;r<Rows;++r)jumps[r]=0;
         heads.stop();heads.start(owner);
+        Sections empty={};transport.sections=empty;transport.parked=0;
+        if(pendingToken!=token)sectionsChanged=false;
         for(unsigned t=0;t<Tracks;++t){
             if(edits[t].token!=token)edits[t].set=false;
             transport.cues[t].timing=Immediate;
@@ -338,10 +424,14 @@ void serviceAudio(const Catalog& c,const Song& song,const unsigned char* queued,
     }
     ++pass;
     unsigned start=consumed,target=start+LeadBlocks;
-    bool changed=false;
+    bool changed=sectionsChanged && pendingToken==token;
     for(unsigned t=0;t<Tracks;++t)changed|=edits[t].set;
     if(changed){
         if((int)(seq-start)>0){seq=start;copyTransport(transport,checkpoints[start&(QueueBlocks-1)]);}
+        if(sectionsChanged && pendingToken==token){
+            transport.focusedTrack=pendingTrack;transport.focusedSlot=pendingSlot;
+            transport.sections=pendingSections;sectionsChanged=false;ended=false;endSeq=~0u;
+        }
         applyEdits(c,seq);
     }
     // A long producer stall must not make the display replay unbounded history.
@@ -362,7 +452,8 @@ void serviceAudio(const Catalog& c,const Song& song,const unsigned char* queued,
 extern "C" void suite_process(const Op1fBlock*) asm("suite_process");
 void suite_process(const Op1fBlock* b){
     if(!b || b->bytes<36 || b->frames!=BlockFrames || !b->left || !b->right)return;
-    nativeRun=b->playing;period=b->period;
+    ++blockClock;nativeRun=b->playing;
+    if(nativeRun)lastPark=0;period=b->period;
     unsigned token=command;
     if(!(token&3))return;
     if(nativeRun){requestStop();return;}
@@ -372,6 +463,7 @@ void suite_process(const Op1fBlock* b){
     if((int)(published-index)>0){
         barrier();
         unsigned slot=index&(QueueBlocks-1);const Packet& p=ring[slot][readyBank[slot]];heardPacket=&p;
+        if(p.display.parked)lastPark=p.display.parked;
         for(unsigned i=0;i<BlockFrames;++i){
             b->left[i]=addToMaster(b->left[i],p.frames[i].left);
             b->right[i]=addToMaster(b->right[i],p.frames[i].right);

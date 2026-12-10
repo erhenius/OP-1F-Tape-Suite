@@ -7,17 +7,20 @@ bool readTapeWindow(unsigned track,unsigned first,Stereo* dst);
 bool tapeWritableByRecorder();
 void requestPlay(Owner);
 void requestStop();
+void studioStopPress();
 Owner requestedOwner();
 bool stockRunning();
 bool audioAvailable();
 enum LaunchTime { Immediate,NextBar,LoopEnd };
+bool launchSection(const Catalog&,unsigned track,unsigned slot,bool loop);
+unsigned sectionPark();
 unsigned barLength();
 unsigned nextAudioBlock();
 unsigned transportToken();
 bool liveLaunch(const Catalog&,unsigned,unsigned,LaunchTime timing=Immediate,unsigned pressBlock=~0u);
 void serviceAudio(const Catalog&,const Song&,const unsigned char*,unsigned firstRow,unsigned mute);
 struct PlayDisplay {
-    unsigned row,slots;
+    unsigned row,slots,parked,sectionPosition; unsigned sectionMask[Tracks];
     unsigned char rows[Tracks];
     unsigned elapsed[Tracks],length[Tracks]; // Valid for audible slots, in sample frames.
     unsigned slot(unsigned t)const{return (slots>>(4*t))&15;}

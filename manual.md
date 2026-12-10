@@ -4,7 +4,9 @@ Eight tape tracks, fifteen clip labels per track, one arrangement per tape. The 
 
 ## Open the suite
 
-From Tape, hold `shift` and click `blue` to open Studio Monkey. Repeat to reach Hacker Man, then DJ Donkey, then Monkey again. Hold `shift` and click the rightmost encoder to return to stock tape.
+In Tape mode, hold Shift and push K1 (blue) for Studio Monkey, K2 (ochre) for Hacker Man, K3 (grey) for DJ Donkey, or K4 (red) for the configured tape view. Switching pages keeps the transport owner.
+
+In Monkey, select a tape track normally and turn K4 to outline a section. Push K2 to choose one-shot or loop and push K1 to launch. A gold strip marks each sounding section. Retriggering a section restarts it. The suite admits up to eight stereo streams, including other players. Existing streams keep their place when a new launch or row arrives at capacity. Stock tape playback or recording blocks a launch. Double Stop within half a second ends standalone Monkey playback. When a standalone one-shot finishes, Monkey displays its endpoint.
 
 Press Play to start the current view from stopped. Switching views keeps the current transport going. Press Stop before starting a different transport.
 
@@ -14,7 +16,7 @@ Press Play to start the current view from stopped. Switching views keeps the cur
 
 Use T1–T4 for tracks 1–4. Hold Tape with T1–T4 for tracks 5–8. Add Shift to toggle mute. REC T1–T8 shows the recording target. A red trail follows the playhead during a take.
 
-Click the grey encoder to zoom in. Hold Shift and click grey to zoom out. Choose 1, 2, 4, 8 or 16 bars. Number keys 1 and 2 set tape loop IN and OUT at the playhead. Key 3 toggles the loop. Green marks IN, orange marks OUT and a yellow line connects them.
+Push grey to cycle 16, 8, 4, 2 and 1 bars. Monkey starts at 16 and remembers your zoom across page changes. Number keys 1 and 2 set tape loop IN and OUT at the playhead. Key 3 toggles the loop. Green marks IN, orange marks OUT and a yellow line connects them.
 
 Labels follow the tape from left to right. The first digit gives the track. The second runs from 0 to E. Label 1B plays the twelfth clip on track 1. Removing or inserting an earlier clip can change what 1B plays. Missing saved labels appear red and yield silence.
 

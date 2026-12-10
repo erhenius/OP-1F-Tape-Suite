@@ -13,6 +13,51 @@ struct Lane {
         source=next;slot=label;start=clip.start;stop=clip.stop;
     }
 };
+// A reel section is one stereo stream; multiple sections can use the same track.
+struct Section {
+    unsigned track,slot,start,stop,position;
+    bool loop;
+};
+struct Sections {
+    Section voices[Tracks];
+    unsigned count()const{
+        unsigned n=0;
+        for(unsigned i=0;i<Tracks;++i)if(voices[i].stop)++n;
+        return n;
+    }
+    bool launch(unsigned track,unsigned slot,const Clip& clip,bool loop,unsigned reserved){
+        Section* target=0;
+        for(unsigned i=0;i<Tracks;++i){
+            Section& v=voices[i];
+            if(v.stop && v.track==track && v.start==clip.start && v.stop==clip.stop){
+                v.position=v.start;v.slot=slot;v.loop=loop;return true;
+            }
+            if(!v.stop && !target)target=&v;
+        }
+        if(!target || count()+reserved>=Tracks)return false;
+        Section next={track,slot,clip.start,clip.stop,clip.start,loop};
+        *target=next;return true;
+    }
+    template<class Sink> void render(unsigned frames,Sink& sink,unsigned& parked){
+        unsigned latest=0;
+        for(unsigned i=0;i<Tracks;++i){
+            Section& v=voices[i];unsigned offset=0;
+            while(v.stop && offset<frames){
+                unsigned n=v.stop-v.position;
+                if(n>frames-offset)n=frames-offset;
+                sink.span(v.track,offset,v.position,n);
+                offset+=n;v.position+=n;
+                if(v.position==v.stop){
+                    if(v.loop)v.position=v.start;
+                    else{
+                        if(offset>=latest){parked=v.stop;latest=offset;}
+                        v.stop=0;
+                    }
+                }
+            }
+        }
+    }
+};
 // A sample reader supplies already-prepared stereo windows. The scheduler emits
 // contiguous source ranges and never reads storage, allocates, or mixes audio.
 struct Playheads {

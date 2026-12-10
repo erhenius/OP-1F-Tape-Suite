@@ -13,6 +13,22 @@ struct Audio {
     Audio():base(0){for(auto& channelData:channel)channelData.resize(80000);}
 };
 int main(){
+    Sections sections={};
+    for(unsigned i=0;i<8;++i){
+        Clip clip={i*100,i*100+10};
+        assert(sections.launch(0,i,clip,true,0));
+    }
+    Clip ninth={800,810},first={0,10};
+    assert(!sections.launch(0,8,ninth,true,0));
+    Audio sectionAudio;
+    unsigned parked=0;
+    sections.render(3,sectionAudio,parked);
+    assert(sections.launch(0,0,first,false,0));
+    assert(sections.voices[0].position==0 && sections.voices[1].position==103);
+    sections.render(10,sectionAudio,parked);
+    assert(parked==10 && sections.count()==7);
+    assert(!sections.launch(0,8,ninth,true,1));
+    assert(sections.launch(0,8,ninth,true,0));
     Catalog c={};
     for(int s=17;s>=0;--s)c.add(0,s*100,s*100+10);
     for(int i=0;i<Slots;++i)assert(c.get(0,i)->start==unsigned(i*100));
