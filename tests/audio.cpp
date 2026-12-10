@@ -214,6 +214,21 @@ int main(){
             assert(view->rows[t]==(64*n+63)/(64+17*t) && view->slot(t)==0);
     }
     puts("PASS eight independent audible cursors, counted jumps, clip-length and one-bar waits, DJ layering, muted/failed reads and end.");
+    // A 30 Hz display can leave 23-24 audio callbacks between producer visits.
+    c.clear();song.clear();
+    for(unsigned t=0;t<Tracks;++t){first[t]=t*8192;c.add(t,first[t],first[t]+4096);queue[t]=0;}
+    native=0;block();start(Launcher);
+    for(unsigned n=0;n<192;++n){if(n%24==0)pump();block();expectSample(n*64,255,0);}
+    assert(!outputUnderruns() && !audioFaults());
+    requestStop();block();pump();
+    c.clear();for(unsigned i=0;i<8;++i)c.add(0,i*8192,i*8192+4096);
+    for(unsigned i=0;i<8;++i)assert(launchSection(c,0,i,true));
+    for(unsigned n=0;n<192;++n){
+        if(n%24==0)pump();
+        block();
+        for(unsigned j=0;j<64;++j)assert(l[j]==8*(10000+(n*64+j)%4096)+28*8192);
+    }
+    assert(!outputUnderruns() && !audioFaults());
     printf("Simulator peak audio callback ticks: %u\n",peak);
     puts("PASS stereo PCM, 8 discontiguous tracks, clip/chunk edges, producer interruption, missed deadlines, short reads, takeover, counted end, next-bar, per-track loop end, immediate override and late gestures.");
 }

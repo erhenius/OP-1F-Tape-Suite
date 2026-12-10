@@ -1,6 +1,6 @@
-# OP-1 Field Tape Suite · development build 9
+# OP-1 Field Tape Suite · development build 12
 
-**Source branch:** Monkey section launches and direct Shift+encoder shortcuts are documented in [the operator controls](manual.md). The bundled dev09 pack and hardware report below predate these source changes.
+**Dev12** adds independent Monkey section playheads, higher-contrast selection, direct view shortcuts and additional playback buffering. See the [operator controls](manual.md).
 
 Tape Suite gives the OP-1 Field three views of one eight-track reel. Record and label clips in Studio Monkey, arrange them tracker style into a song in Hacker Man, or launch them live in DJ Donkey.
 
@@ -8,7 +8,7 @@ Tape Suite gives the OP-1 Field three views of one eight-track reel. Record and 
 
 ![Studio Monkey recording on track 3](Studio-Monkey.png)
 
-**Hardware status.** The project owner tested dev09 on the OP-1 Field and reported a pass on all counts. The verified configuration is listed below.
+**Hardware status.** Eren reported a pass on the OP-1 Field for dev12. The pack passed the Blackfin simulator and link checks against open-field 0.46 (base 67) and 8 Tracks v14.
 
 
 Dev09 adds manual tape zoom to Studio Monkey. Click grey to zoom in or Shift + click grey to zoom out. The header shows how many bars are visible.
@@ -21,15 +21,15 @@ Dev06 introduced Studio Monkey with full-height neon clip patterns, a bar and qu
 
 ## Install and first listen
 
-Requires OP-1 Field OS 1.7.3, the N2 loader, open-field 0.36 (base 54), and 8 Tracks v14. In TE Builder, replace the previous Tape Suite with `out/tape suite.pack`. If 8 Tracks v14 is missing, install the upstream `companion/8 tracks.pack` first. The ZIP includes the exact companion binary used in the link check. These builds used open-field commit `3ced39e9435a6f980cce0c66501ca63826678a9f` and open-field-packs commit `a07e7c09dc8d69d03858c75ba84fbd75a208d018`. The upstream revision at `0ae35d9` also ships the identical base binary.
+Tested configuration: OP-1 Field OS 1.7.3, the N2 loader, open-field 0.46 (base 67) and 8 Tracks v14. Replace the previous Tape Suite with `out/tape suite.pack`. The open-field build revision is `45233af4aa8f7db6c93562a569b36eb7f3932600`.
 
-Start on a stopped tape with two recognizable clips on different tracks, at different timeline positions. Shift + click blue three times, allowing the pages to switch, to reach DJ Donkey. Blue chooses track, ochre chooses slot. Blue click queues each focused clip. Press Play. Both clips should play together from their individual starts. Green indicates the clip sounding and amber indicates a cue. Stop ends the suite transport. The bottom-right `IO` and `LATE` counters appear on a fault and reset at the next suite start.
+Start on a stopped tape with two recognizable clips on different tracks, at different timeline positions. Shift + click grey to open DJ Donkey. Blue chooses track, ochre chooses slot. Blue click queues each focused clip. Press Play. Both clips should play together from their individual starts. Green indicates the clip sounding and amber indicates a cue. Stop ends the suite transport. The bottom-right `IO` and `LATE` counters appear on a fault and reset at the next suite start.
 
 ## Controls
 
 | View | Action |
 | --- | --- |
-| Tape | Shift + blue click opens Studio Monkey or cycles Studio Monkey → Hacker Man → DJ Donkey. Shift + red click returns to the ordinary tape screen. Changing views preserves the transport owner. |
+| Tape | Shift + K1, K2 or K3 click opens Monkey, Man or Donkey respectively. Shift + red click returns to the ordinary tape screen. Changing views preserves the transport owner. |
 | Studio Monkey | The eight-lane overview reads the reel and its playhead. While stock tape owns transport, the ordinary tape controls pass through. The header shows REC T1–T8 and the selected lane number has a cyan outline, including on muted tracks. During a take, RECORDING appears in red and a red trail runs from punch-in to the moving playhead on that lane. The eye strip follows tape direction and bobs during playback. |
 | Hacker Man | Blue selects column, ochre selects row. Grey changes the clip or clears the cell. Red sets the memory column. Play starts at the arrow beside the ochre-selected row. The footer shows PLAY FROM followed by its hex row. Stop ends playback from any view. |
 | Hacker Man playback | Green cells follow the audio. The live strip below each track shows its hexadecimal row and sounding clip, or `--` for silence. Muted tracks stay grey. The grid follows the selected column across pages. An arrow in a column header points toward its offscreen playhead. Turn ochre to browse, or click blue to resume following. |
@@ -49,7 +49,7 @@ The audio callback publishes the display state of the packet it delivers. Each a
 
 Hacker Man’s green lens reflection runs during arrangement playback and his hands type on navigation. DJ Donkey’s deck steps through six positions during suite playback, his pad hand moves on navigation and cue presses, and the carrot leaves flick between poses. The renderer reuses the settled image and copies only a changed pose region during performance.
 
-Studio Monkey starts at four numbered bars. The available widths are 1, 2, 4, 8 and 16 bars at the Field’s current tempo. Each step shows the page containing the current playhead and the scale stays selected when you switch modes during the session. The small ticks divide each bar into four beats. Crossing a page boundary in either direction brings the adjacent page into view. The first 15 chronological clips on each track have a neon body, a subtle same-hue pattern and a two-character label where space permits. The pattern depends on the track and starting position. Switching views or reopening the tape produces the same pattern. Editing a boundary, changing tempo or mute, or crossing a page refreshes the affected display cache. The renderer reads clip positions only and does not sample audio.
+Studio Monkey starts at 16 numbered bars. The available widths are 1, 2, 4, 8 and 16 bars at the Field’s current tempo. Each step shows the page containing the current playhead and the scale stays selected when you switch modes during the session. The small ticks divide each bar into four beats. Crossing a page boundary in either direction brings the adjacent page into view. The first 15 chronological clips on each track have a neon body, a subtle same-hue pattern and a two-character label where space permits. The pattern depends on the track and starting position. Switching views or reopening the tape produces the same pattern. Editing a boundary, changing tempo or mute, or crossing a page refreshes the affected display cache. The renderer reads clip positions only and does not sample audio.
 
 During recording, the selected lane shows a red patterned trail with a bright tip at the playhead. The trail follows forward or reverse travel. A seek or turn-around starts a fresh stroke. On punch-out the display refreshes from the native clip list and the committed take adopts its lane colour. Muted lanes stay grey outside the live recording indicator.
 

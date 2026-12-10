@@ -25,7 +25,7 @@ def pinned(path, digest):
         raise ValueError(f"{path.name} differs from the verified release")
     return data
 
-base = pinned(of / "builder/base.pack", "276f6f8ee8e4e90e81972fcefc6646d270a79c69977e57f19c9d893b5f96858b")
+base = pinned(of / "builder/base.pack", "5e8851b2b432553494755ea3b1792dcdc52c9172522e347f8b926525bc364b55")
 tracks = pinned(eight, "09ffae6d29aa08ddf309c57b04085062d6fbe11cf0f08b64cbc7d9e7cd8c52d7")
 profile = json.loads((of / "profiles/op1f-1.7.3-n2.json").read_text())
 pb.use_profile(profile)

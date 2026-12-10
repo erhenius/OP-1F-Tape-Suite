@@ -2,7 +2,7 @@
 #include "playheads.h"
 namespace tape {
 struct Stereo { int left,right; };
-enum { BlockFrames=64, SourceFrames=2048, QueueBlocks=32, LeadBlocks=19 };
+enum { BlockFrames=64, SourceFrames=2048, QueueBlocks=32, LeadBlocks=28 };
 bool readTapeWindow(unsigned track,unsigned first,Stereo* dst);
 bool tapeWritableByRecorder();
 void requestPlay(Owner);
@@ -20,7 +20,7 @@ unsigned transportToken();
 bool liveLaunch(const Catalog&,unsigned,unsigned,LaunchTime timing=Immediate,unsigned pressBlock=~0u);
 void serviceAudio(const Catalog&,const Song&,const unsigned char*,unsigned firstRow,unsigned mute);
 struct PlayDisplay {
-    unsigned row,slots,parked,sectionPosition; unsigned sectionMask[Tracks];
+    unsigned row,slots,parked; unsigned sectionTrack[Tracks],sectionCursor[Tracks]; unsigned sectionMask[Tracks];
     unsigned char rows[Tracks];
     unsigned elapsed[Tracks],length[Tracks]; // Valid for audible slots, in sample frames.
     unsigned slot(unsigned t)const{return (slots>>(4*t))&15;}

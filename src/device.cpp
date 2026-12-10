@@ -325,7 +325,6 @@ static void overview(void* c,unsigned mute,unsigned pos,int selected,bool shift)
         }
         op1f_paint_text(c,trail.active?18:6,30,target,trail.active?liveRed:fg,1);
     }
-    op1f_paint_text(c,315,30,sectionLoop?"LOOP":"1x",gold,1);
     const PlayDisplay* heard=heardDisplay();
     ruler(c,view);
     loopRange(c,view,readTapeLoop(),shift);
@@ -345,7 +344,19 @@ static void overview(void* c,unsigned mute,unsigned pos,int selected,bool shift)
             int x=Left+view.x(clip.start),w=view.x(clip.stop)-view.x(clip.start);
             if(w<1)w=1;
             if(heard && (heard->sectionMask[t]&(1u<<j)))op1f_paint_box(c,x,y+Height-3,w,3,gold);
-            if((int)t==selected && (int)j==sectionSlot)outline(c,x,y,w,Height-1,cyan);
+            if((int)t==selected && (int)j==sectionSlot){
+                outline(c,x,y,w,Height-1,0);
+                if(w>=3)outline(c,x+1,y+1,w-2,Height-3,0xffff);
+                if(w>=5)outline(c,x+2,y+2,w-4,Height-5,0);
+                else line(c,x,y-1,x+w,y-1,0xffff);
+            }
+        }
+        if(heard)for(unsigned i=0;i<Tracks;++i){
+            unsigned frame=heard->sectionCursor[i];
+            if(heard->sectionTrack[i]!=t || frame<view.start || frame>=view.end)continue;
+            int x=Left+view.x(frame);
+            line(c,x-1,y+2,x-1,y+Height-3,0);
+            line(c,x,y+2,x,y+Height-3,0xffff);
         }
         char number[]={(char)('1'+t),0};op1f_paint_text(c,6,y+4,number,muted?dim:fg,1);
         if((int)t==selected)outline(c,2,y,14,14,trail.active?liveRed:cyan);
@@ -369,8 +380,6 @@ void suite_frame(const Op1fFrame* f){
     int raw=tapePosition64();
     unsigned pos=raw<0?0:((unsigned)raw>>6);
     if(!stockRunning() && requestedOwner()==Stopped && sectionPark())pos=sectionPark();
-    const PlayDisplay* heard=heardDisplay();
-    if(mode==Monkey && heard && heard->sectionPosition)pos=heard->sectionPosition;
     int selected=selectedTapeTrack();
     bool wasRecording=monkey::trail.active;
     monkey::trail.observe(tapeWritableByRecorder(),selected,pos,f->ms);
@@ -402,8 +411,6 @@ void suite_frame(const Op1fFrame* f){
         op1f_paint_text(c,6,7,names[mode],fg,2);
         if(mode==Monkey)overview(c,mute,pos,selected,f->shift!=0);else grid(c,mute);
         const char* owner=requestedOwner()==Arranger?"MAN PLAY":requestedOwner()==Launcher?"DJ PLAY":stockRunning()?"TAPE PLAY":"";
-        if(mode==Monkey)op1f_paint_text(c,240,30,(requestedOwner()==Studio || requestedOwner()==Stopped)?"CONTROL":"VIEW",cyan,1);
-        if(mode==Monkey && launchSkipped && f->ms-skipTime<900)op1f_paint_text(c,365,30,"SKIPPED",gold,1);
         if(mode!=Monkey || !monkey::trail.active)op1f_paint_text(c,410,8,owner,gold,1);
         if(mode!=Monkey && !audioAvailable())op1f_paint_text(c,374,209,"AUDIO OFF",red,1);
         if(audioFaults() || outputUnderruns()){
@@ -426,4 +433,9 @@ void suite_frame(const Op1fFrame* f){
     unsigned age=f->ms-lastGesture;
     unsigned gesture=gestureActive && age<220?gestureKind:0;
     paintCharacter(c,mode,phase,f->ms,gesture,playing,gaze);
+    if(phase && mode==Monkey){
+        op1f_paint_box(c,343,26,137,16,bg);
+        op1f_paint_text(c,345,30,(requestedOwner()==Studio || requestedOwner()==Stopped)?"CONTROL":"VIEW",cyan,1);
+        op1f_paint_text(c,410,30,launchSkipped && f->ms-skipTime<900?"SKIPPED":sectionLoop?"LOOP":"1x",gold,1);
+    }
 }

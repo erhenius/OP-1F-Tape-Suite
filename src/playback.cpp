@@ -26,7 +26,7 @@ struct Transport {
     Cue cues[Tracks];
     unsigned sharedTiming,independentMask;
     Sections sections;
-    unsigned parked,focusedTrack,focusedSlot;
+    unsigned parked;
     TrackClock clocks[Tracks];
 };
 static Transport transport,checkpoints[QueueBlocks];
@@ -57,8 +57,8 @@ struct Window {
     bool valid;
 };
 // Retain both sides of a clip that loops across a read-window boundary.
-static Window windows[Tracks][2];
-static unsigned recent[Tracks];
+static Window windows[Tracks*2];
+static unsigned windowTrack[Tracks*2], lastUse[Tracks*2], cacheClock, recent[Tracks];
 static long long left[BlockFrames],right[BlockFrames];
 static int limit(long long x){return x>2147483647LL?2147483647:x<(-2147483647LL-1)?(-2147483647-1):(int)x;}
 static inline int addToMaster(int input,int sample){
@@ -111,14 +111,15 @@ unsigned scheduledLiveSlot(unsigned t){
     return s.heads.lanes[t].source==LiveClip?s.heads.lanes[t].slot:Empty;
 }
 static Sections pendingSections;
-static unsigned pendingToken,pendingTrack,pendingSlot;
+static unsigned pendingToken;
+static bool launchVoice[Tracks];
 static bool sectionsChanged;
 static volatile unsigned lastPark;
 unsigned sectionPark(){return lastPark;}
 static const Sections& activeSections(){
     static const Sections empty={};
     if(sectionsChanged && pendingToken==command)return pendingSections;
-    return producerCommand==command?upcoming().sections:empty;
+    return producerCommand==command?transport.sections:empty;
 }
 static unsigned reservedTracks(const Transport& state){
     unsigned mask=0;
@@ -139,7 +140,12 @@ bool launchSection(const Catalog& c,unsigned t,unsigned slot,bool loop){
     unsigned reserved=producerCommand==command?reservedTracks(upcoming()):0;
     Sections next=activeSections();
     if(!next.launch(t,slot,*clip,loop,bitCount(reserved)))return false;
-    pendingTrack=t;pendingSlot=slot;
+    if(!sectionsChanged || pendingToken!=command)
+        for(unsigned i=0;i<Tracks;++i)launchVoice[i]=false;
+    for(unsigned i=0;i<Tracks;++i){
+        const Section& v=next.voices[i];
+        if(v.stop==clip->stop && v.start==clip->start && v.track==t)launchVoice[i]=true;
+    }
     pendingSections=next;pendingToken=command;sectionsChanged=true;return true;
 }
 bool liveLaunch(const Catalog& c,unsigned t,unsigned slot,LaunchTime timing,unsigned pressed){
@@ -167,6 +173,7 @@ struct Sink {
     unsigned base,mute;
     bool discard;
     unsigned sounding;
+    bool sharedCache;
     void span(unsigned t,unsigned dest,unsigned first,unsigned n){
         if(discard || (mute&(1u<<t)))return;
         sounding&=~(1u<<t); // A loop may issue multiple spans within this packet.
@@ -174,12 +181,22 @@ struct Sink {
         while(n){
             unsigned page=first&~(SourceFrames-1u),offset=first-page;
             unsigned run=SourceFrames-offset;if(run>n)run=n;
-            unsigned way=recent[t];
-            if(windows[t][way].page!=page)way^=1;
-            recent[t]=way;
-            Window& w=windows[t][way];
-            if(w.page!=page || (!w.valid && w.failedPass!=pass)){
-                w.page=page;w.valid=readTapeWindow(t,page,w.samples);
+            unsigned way;
+            if(!sharedCache){
+                way=2*t+recent[t];
+                if(windows[way].page!=page || windowTrack[way]!=t)way^=1;
+                recent[t]=way&1;
+            }else{
+                way=0;
+                for(unsigned k=0;k<Tracks*2;++k){
+                    if(windowTrack[k]==t && windows[k].page==page){way=k;break;}
+                    if(cacheClock-lastUse[k]>cacheClock-lastUse[way])way=k;
+                }
+                lastUse[way]=++cacheClock;
+            }
+            Window& w=windows[way];
+            if(windowTrack[way]!=t || w.page!=page || (!w.valid && w.failedPass!=pass)){
+                windowTrack[way]=t;w.page=page;w.valid=readTapeWindow(t,page,w.samples);
                 if(!w.valid){w.failedPass=pass;++readErrors;}
             }
             if(w.valid){
@@ -306,8 +323,9 @@ static void prepare(const Catalog& c,const Song& song,unsigned mute,bool discard
     display.row=display.slots=~0u;
     for(unsigned t=0;t<Tracks;++t)display.rows[t]=255;
     while(written<BlockFrames && !ended){
+        const unsigned sections=transport.sections.count();
         unsigned priorMask=0;
-        for(unsigned t=0;t<Tracks;++t)if(heads.lanes[t].source!=Silent)priorMask|=1u<<t;
+        if(sections)for(unsigned t=0;t<Tracks;++t)if(heads.lanes[t].source!=Silent)priorMask|=1u<<t;
         if(heads.owner==Arranger && !heads.rowRemaining){
             if(transport.independentMask){
                 enterIndependent(c,song);
@@ -336,14 +354,16 @@ static void prepare(const Catalog& c,const Song& song,unsigned mute,bool discard
         }
         // An arrangement can be edited while sections sound. Admit at most
         // the remaining lanes even if that edit fills a previously empty row.
-        unsigned occupied=transport.sections.count();
-        for(unsigned t=0;t<Tracks;++t)
-            if((priorMask&(1u<<t)) && heads.lanes[t].source!=Silent)++occupied;
-        for(unsigned t=0;t<Tracks;++t){
-            if((priorMask&(1u<<t)) || heads.lanes[t].source==Silent)continue;
-            if(occupied<Tracks)++occupied;else heads.lanes[t].silence();
+        if(sections){
+            unsigned occupied=sections;
+            for(unsigned t=0;t<Tracks;++t)
+                if((priorMask&(1u<<t)) && heads.lanes[t].source!=Silent)++occupied;
+            for(unsigned t=0;t<Tracks;++t){
+                if((priorMask&(1u<<t)) || heads.lanes[t].source==Silent)continue;
+                if(occupied<Tracks)++occupied;else heads.lanes[t].silence();
+            }
         }
-        Sink sink={written,mute,discard,0};
+        Sink sink={written,mute,discard,0,sections!=0};
         unsigned due=0;
         if(heads.owner==Arranger && heads.rowRemaining<span)span=heads.rowRemaining;
         for(unsigned t=0;t<Tracks;++t){
@@ -352,7 +372,7 @@ static void prepare(const Catalog& c,const Song& song,unsigned mute,bool discard
         }
         written+=heads.owner==Studio?span:heads.render(span,sink);
         unsigned primarySounding=sink.sounding;
-        transport.sections.render(span,sink,transport.parked);
+        if(sections)transport.sections.render(span,sink,transport.parked);
         sink.sounding=primarySounding;
         if(heads.owner==Studio && !transport.sections.count())ended=true;
         if(!discard && (written==BlockFrames || !heads.rowRemaining)){
@@ -383,13 +403,14 @@ static void prepare(const Catalog& c,const Song& song,unsigned mute,bool discard
             for(unsigned t=0;t<Tracks;++t)transport.cues[t].timing=Immediate;
         }
     }
-    display.parked=transport.parked;display.sectionPosition=0;
+    display.parked=transport.parked;
     for(unsigned t=0;t<Tracks;++t)display.sectionMask[t]=0;
     for(unsigned i=0;i<Tracks;++i){
         const Section& v=transport.sections.voices[i];
+        display.sectionTrack[i]=v.stop?v.track:Tracks;
+        display.sectionCursor[i]=v.stop?v.position:0;
         if(v.stop){
             display.sectionMask[v.track]|=1u<<v.slot;
-            if(v.track==transport.focusedTrack && v.slot==transport.focusedSlot)display.sectionPosition=v.position;
         }
     }
     if(written<BlockFrames)display.slots=~0u;
@@ -412,27 +433,36 @@ void serviceAudio(const Catalog& c,const Song& song,const unsigned char* queued,
         readErrors=underruns=0;
         for(unsigned r=0;r<Rows;++r)jumps[r]=0;
         heads.stop();heads.start(owner);
-        Sections empty={};transport.sections=empty;transport.parked=0;
+        // A zero stop marks a free section; launch initializes its remaining fields.
+        for(unsigned i=0;i<Tracks;++i)transport.sections.voices[i].stop=0;
+        transport.parked=0;
         if(pendingToken!=token)sectionsChanged=false;
         for(unsigned t=0;t<Tracks;++t){
             if(edits[t].token!=token)edits[t].set=false;
             transport.cues[t].timing=Immediate;
-            for(unsigned k=0;k<2;++k){windows[t][k].page=~0u;windows[t][k].valid=false;}
+            for(unsigned k=0;k<2;++k){windows[2*t+k].page=~0u;windows[2*t+k].valid=false;lastUse[2*t+k]=0;}
             if(owner==Launcher)heads.launch(c,t,queued[t]);
         }
         producerCommand=token;
     }
     ++pass;
     unsigned start=consumed,target=start+LeadBlocks;
-    bool changed=sectionsChanged && pendingToken==token;
+    bool changed=false;
     for(unsigned t=0;t<Tracks;++t)changed|=edits[t].set;
     if(changed){
         if((int)(seq-start)>0){seq=start;copyTransport(transport,checkpoints[start&(QueueBlocks-1)]);}
-        if(sectionsChanged && pendingToken==token){
-            transport.focusedTrack=pendingTrack;transport.focusedSlot=pendingSlot;
-            transport.sections=pendingSections;sectionsChanged=false;ended=false;endSeq=~0u;
-        }
         applyEdits(c,seq);
+    }
+    // Add each requested voice at the producer frontier. Queued packets keep
+    // playing and existing voices retain their exact next sample positions.
+    if(sectionsChanged && pendingToken==token){
+        for(unsigned i=0;i<Tracks;++i)if(launchVoice[i]){
+            const Section& v=pendingSections.voices[i];
+            Clip clip={v.start,v.stop};
+            transport.sections.launch(v.track,v.slot,clip,v.loop,bitCount(reservedTracks(transport)));
+        }
+        sectionsChanged=false;
+        if(transport.sections.count()){ended=false;endSeq=~0u;}
     }
     // A long producer stall must not make the display replay unbounded history.
     if((int)(consumed-seq)>128){requestStop();return;}

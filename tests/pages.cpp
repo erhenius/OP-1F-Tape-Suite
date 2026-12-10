@@ -251,7 +251,8 @@ int main(){
     assert(input(OP1F_DOWN,55)); // Loop.
     assert(input(OP1F_DOWN,54));tick(8101);sound();
     assert(requestedOwner()==Studio && heardDisplay()->sectionMask[0]==1);
-    assert(input(OP1F_TURN,3,1));assert(input(OP1F_DOWN,54));tick(8102);sound();
+    assert(input(OP1F_TURN,3,1));assert(input(OP1F_DOWN,54));tick(8102);
+    for(int n=0;n<=LeadBlocks;++n){sound();tick(8102); }
     assert(heardDisplay()->sectionMask[0]==3);
     assert(input(OP1F_DOWN_SHIFT,56));tick(8103);
     assert(mode==Donkey && requestedOwner()==Studio);
