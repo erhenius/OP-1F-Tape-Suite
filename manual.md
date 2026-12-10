@@ -6,7 +6,7 @@ Eight tape tracks, fifteen clip labels per track, one arrangement per tape. The 
 
 In Tape mode, hold Shift and push K1 (blue) for Studio Monkey, K2 (ochre) for Hacker Man, K3 (grey) for DJ Donkey, or K4 (red) for the configured tape view. Switching pages keeps the transport owner.
 
-In Monkey, select a tape track normally and turn K4 to outline a section. Push K2 to choose one-shot or loop and push K1 to launch. A gold strip marks each sounding section. Retriggering a section restarts it. The suite admits up to eight stereo streams, including other players. Existing streams keep their place when a new launch or row arrives at capacity. Stock tape playback or recording blocks a launch. Double Stop within half a second ends standalone Monkey playback. When a standalone one-shot finishes, Monkey displays its endpoint.
+In Monkey, select a tape track normally and turn K4 to outline a section. Push K2 to choose one-shot or loop and push K1 to launch. A gold strip marks each sounding section. A single navy press starts or restarts the section immediately. Double-tap navy within about 130 ms to stop just that section. Push K4 to cycle short knob hints. Turn navy to scrub the common tape playhead. The suite admits up to eight stereo streams, including other players. Existing streams keep their place when a new launch or row arrives at capacity. Stock tape playback or recording blocks a launch. Double Stop within half a second ends standalone Monkey playback. When a standalone one-shot finishes, Monkey displays its endpoint.
 
 Press Play to start the current view from stopped. Switching views keeps the current transport going. Press Stop before starting a different transport.
 

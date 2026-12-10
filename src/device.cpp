@@ -29,6 +29,12 @@ static unsigned transitionStart,lastScan;
 static bool scanPending=true;
 static bool visible,gestureActive;
 static unsigned lastGesture,gestureKind;
+static int lastTapLane=-1,lastTapSlot;
+static unsigned lastTapClock,lastTapToken,hintTime,hintIndex;
+static bool hintShown;
+static bool withinDoubleTap(unsigned blocks){
+    return blocks<=130u*44100u/(1000u*BlockFrames);
+}
 static int previousTapePosition,gaze=1;
 static const unsigned bg=OP1F_COLOUR(16,21,24),fg=OP1F_COLOUR(235,232,218),
  dim=OP1F_COLOUR(105,119,124),edge=OP1F_COLOUR(54,73,80),cyan=OP1F_COLOUR(70,230,240),
@@ -43,7 +49,7 @@ static inline void fence(){asm volatile("":::"memory");}
 static void post(unsigned key,int steps){
     unsigned next=(head+1)&63;
     if(next==tail)return;
-    events[head].key=key;events[head].steps=steps;events[head].token=transportToken();events[head].pressBlock=nextAudioBlock();fence();head=next;
+    events[head].key=key;events[head].steps=steps;events[head].token=transportToken();events[head].pressBlock=key==15?audioClock():nextAudioBlock();fence();head=next;
 }
 extern "C" int suite_input(const Op1fInput*) asm("suite_input");
 int suite_input(const Op1fInput* e){
@@ -74,8 +80,12 @@ int suite_input(const Op1fInput* e){
     }
     if(!e->mine)return 0;
     if(e->what!=OP1F_TURN && e->key>=10 && e->key<=12 && requestedOwner()!=Stopped)requestStop();
-    if(mode==Monkey && requestedOwner()!=Stopped && e->what==OP1F_TURN && e->key==0)return 1;
+    if(mode==Monkey && e->what==OP1F_TURN && e->key==0){
+        clearSectionPark();
+        return 0; // Native tape applies the scrub; the overview follows its position.
+    }
     if(mode==Monkey){
+        if(e->what==OP1F_DOWN && e->key==57){post(19,1);return 1;}
         if(e->what==OP1F_DOWN && (e->key==54 || e->key==55)){
             post(e->key==54?15:16,1);return 1;
         }
@@ -138,13 +148,22 @@ static void changeCell(unsigned column,int delta){
 static unsigned browseToken=~0u;
 static int focusRow(const PlayDisplay& d){return col<Tracks?d.rows[col]:d.row;}
 static void apply(unsigned key,int delta,unsigned ms,unsigned pressBlock,unsigned token){
+    if(key!=15)lastTapLane=-1;
+    if(mode==Monkey && key==19){
+        hintIndex=hintShown && ms-hintTime<3500?(hintIndex+1)&3:0;
+        hintShown=true;hintTime=ms;return;
+    }
     if(mode==Monkey && (key==15 || key==16 || key==18)){
         int lane=selectedTapeTrack();
         if(key==16)sectionLoop=!sectionLoop;
         if(lane<0 || lane>=Tracks)return;
         sectionSlot=clamp(sectionSlot+(key==18?delta:0),0,catalog.count[lane]?catalog.count[lane]-1:0);
         if(key==15){
-            launchSkipped=!launchSection(catalog,lane,sectionSlot,sectionLoop);skipTime=ms;
+            bool twice=lane==lastTapLane && sectionSlot==lastTapSlot &&
+                token==lastTapToken && withinDoubleTap(pressBlock-lastTapClock);
+            launchSkipped=!launchSection(catalog,lane,sectionSlot,sectionLoop,twice);
+            lastTapLane=twice || launchSkipped?-1:lane;lastTapSlot=sectionSlot;
+            lastTapClock=pressBlock;lastTapToken=transportToken();skipTime=ms;
         }
         return;
     }
@@ -434,6 +453,11 @@ void suite_frame(const Op1fFrame* f){
     unsigned gesture=gestureActive && age<220?gestureKind:0;
     paintCharacter(c,mode,phase,f->ms,gesture,playing,gaze);
     if(phase && mode==Monkey){
+        if(!monkey::trail.active){
+            const char* const tips[]={"K1 TAP / 2x STOP","K2 PUSH LOOP / 1x","K3 PUSH ZOOM","K4 TURN SECTION"};
+            const char* tip=hintShown && f->ms-hintTime<3500?tips[hintIndex]:"K4 PUSH: HELP";
+            op1f_paint_text(c,345,17,tip,dim,1);
+        }
         op1f_paint_box(c,343,26,137,16,bg);
         op1f_paint_text(c,345,30,(requestedOwner()==Studio || requestedOwner()==Stopped)?"CONTROL":"VIEW",cyan,1);
         op1f_paint_text(c,410,30,launchSkipped && f->ms-skipTime<900?"SKIPPED":sectionLoop?"LOOP":"1x",gold,1);

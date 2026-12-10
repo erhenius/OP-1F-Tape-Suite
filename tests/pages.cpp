@@ -254,6 +254,15 @@ int main(){
     assert(input(OP1F_TURN,3,1));assert(input(OP1F_DOWN,54));tick(8102);
     for(int n=0;n<=LeadBlocks;++n){sound();tick(8102); }
     assert(heardDisplay()->sectionMask[0]==3);
+    assert(withinDoubleTap(89) && !withinDoubleTap(90));
+    for(unsigned n=0;n<90;++n){sound();tick(8102);}
+    assert(input(OP1F_DOWN,54));tick(8102); // Outside the window: restart B.
+    for(int n=0;n<=LeadBlocks;++n){sound();tick(8102);}
+    assert(heardDisplay()->sectionMask[0]==3);
+    assert(input(OP1F_DOWN,54));tick(8102);
+    for(int n=0;n<=LeadBlocks;++n){sound();tick(8102);}
+    assert(heardDisplay()->sectionMask[0]==1);
+    assert(!input(OP1F_TURN,0,1));
     assert(input(OP1F_DOWN_SHIFT,56));tick(8103);
     assert(mode==Donkey && requestedOwner()==Studio);
     assert(transport(35) && requestedOwner()==Studio);
@@ -263,6 +272,7 @@ int main(){
     assert(input(OP1F_DOWN,54));tick(8105);
     for(unsigned n=0;n<4;++n){sound();tick(8106+n);}
     assert(requestedOwner()==Stopped && sectionPark()==77);
+    assert(!input(OP1F_TURN,0,-1) && sectionPark()==0);
     assert(input(OP1F_DOWN_SHIFT,57) && !opened);
     puts("Device callbacks passed with a simulated tape store: three pages, settled character animation, cached neon patterns without audio reads, tempo ruler, native loop gestures and marker states, recording trail and muted recording target, cursor start, automatic END, all three cue controls, independent cursors across pages, audible/silent cells and per-tape save/reload.");
 }

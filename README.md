@@ -1,6 +1,6 @@
-# OP-1 Field Tape Suite · development build 12
+# OP-1 Field Tape Suite · development build 14
 
-**Dev12** adds independent Monkey section playheads, higher-contrast selection, direct view shortcuts and additional playback buffering. See the [operator controls](manual.md).
+**Dev14** adds independent Monkey section playheads, higher-contrast selection, direct view shortcuts and additional playback buffering. See the [operator controls](manual.md).
 
 Tape Suite gives the OP-1 Field three views of one eight-track reel. Record and label clips in Studio Monkey, arrange them tracker style into a song in Hacker Man, or launch them live in DJ Donkey.
 
@@ -8,7 +8,7 @@ Tape Suite gives the OP-1 Field three views of one eight-track reel. Record and 
 
 ![Studio Monkey recording on track 3](Studio-Monkey.png)
 
-**Hardware status.** Eren reported a pass on the OP-1 Field for dev12. The pack passed the Blackfin simulator and link checks against open-field 0.46 (base 67) and 8 Tracks v14.
+**Hardware status.** Eren reported a pass on the OP-1 Field for dev12 and approved dev14. The pack passed the Blackfin simulator and link checks against open-field 0.46 (base 67) and 8 Tracks v14.
 
 
 Dev09 adds manual tape zoom to Studio Monkey. Click grey to zoom in or Shift + click grey to zoom out. The header shows how many bars are visible.

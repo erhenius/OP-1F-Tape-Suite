@@ -5,6 +5,7 @@ namespace tape {
 static inline void barrier(){asm volatile("":::"memory");}
 static volatile unsigned command,armed,consumed,published,nativeRun,available,period,underruns;
 static volatile unsigned blockClock;
+unsigned audioClock(){return blockClock;}
 static unsigned stopClock,stopToken;
 void studioStopPress(){
     unsigned now=blockClock;
@@ -110,12 +111,13 @@ unsigned scheduledLiveSlot(unsigned t){
     if(s.cues[t].timing!=Immediate)return s.cues[t].slot;
     return s.heads.lanes[t].source==LiveClip?s.heads.lanes[t].slot:Empty;
 }
-static Sections pendingSections;
+static Sections pendingSections,originalSections;
 static unsigned pendingToken;
 static bool launchVoice[Tracks];
 static bool sectionsChanged;
 static volatile unsigned lastPark;
 unsigned sectionPark(){return lastPark;}
+void clearSectionPark(){lastPark=0;}
 static const Sections& activeSections(){
     static const Sections empty={};
     if(sectionsChanged && pendingToken==command)return pendingSections;
@@ -131,20 +133,33 @@ static unsigned reservedTracks(const Transport& state){
 static unsigned bitCount(unsigned mask){
     unsigned n=0;while(mask){mask&=mask-1;++n;}return n;
 }
-bool launchSection(const Catalog& c,unsigned t,unsigned slot,bool loop){
+bool launchSection(const Catalog& c,unsigned t,unsigned slot,bool loop,bool stopOnly){
     const Clip* clip=c.get(t,slot);
     if(!clip || nativeRun || !available || tapeWritableByRecorder())return false;
+    if(stopOnly && requestedOwner()==Stopped)return true;
     if(requestedOwner()==Stopped)requestPlay(Studio);
     if(requestedOwner()==Stopped)return false;
     if(producerCommand!=command && requestedOwner()!=Studio)return false;
     unsigned reserved=producerCommand==command?reservedTracks(upcoming()):0;
     Sections next=activeSections();
-    if(!next.launch(t,slot,*clip,loop,bitCount(reserved)))return false;
-    if(!sectionsChanged || pendingToken!=command)
+    if(!sectionsChanged || pendingToken!=command){
+        originalSections=next;
         for(unsigned i=0;i<Tracks;++i)launchVoice[i]=false;
-    for(unsigned i=0;i<Tracks;++i){
-        const Section& v=next.voices[i];
-        if(v.stop==clip->stop && v.start==clip->start && v.track==t)launchVoice[i]=true;
+    }
+    bool removed=false;
+    if(stopOnly)for(unsigned i=0;i<Tracks;++i){
+        Section& v=next.voices[i];
+        if(v.stop==clip->stop && v.start==clip->start && v.track==t){
+            v.stop=0;launchVoice[i]=false;removed=true;break;
+        }
+    }
+    if(!removed){
+        if(stopOnly)return true;
+        if(!next.launch(t,slot,*clip,loop,bitCount(reserved)))return false;
+        for(unsigned i=0;i<Tracks;++i){
+            const Section& v=next.voices[i];
+            if(v.stop==clip->stop && v.start==clip->start && v.track==t)launchVoice[i]=true;
+        }
     }
     pendingSections=next;pendingToken=command;sectionsChanged=true;return true;
 }
@@ -456,6 +471,15 @@ void serviceAudio(const Catalog& c,const Song& song,const unsigned char* queued,
     // Add each requested voice at the producer frontier. Queued packets keep
     // playing and existing voices retain their exact next sample positions.
     if(sectionsChanged && pendingToken==token){
+        for(unsigned i=0;i<Tracks;++i){
+            const Section& old=originalSections.voices[i];
+            const Section& desired=pendingSections.voices[i];
+            if(!old.stop || (old.track==desired.track && old.start==desired.start && old.stop==desired.stop))continue;
+            for(unsigned j=0;j<Tracks;++j){
+                Section& v=transport.sections.voices[j];
+                if(v.track==old.track && v.start==old.start && v.stop==old.stop)v.stop=0;
+            }
+        }
         for(unsigned i=0;i<Tracks;++i)if(launchVoice[i]){
             const Section& v=pendingSections.voices[i];
             Clip clip={v.start,v.stop};
